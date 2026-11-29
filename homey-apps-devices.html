@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Homey apps &amp; devices</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<!--
+  Homey apps & devices — v1.0.0
+  Shows every app on a Homey Pro with the devices it drives, read live from Homey's local Web API.
+  Needs: Homey Pro (Early 2023 or later), an API key with read rights on Devices, Apps and Zones.
+  The address and key are stored in this browser's localStorage only. The page only sends GET requests.
+-->
+<style>
+/* VOICE work: a live reference overview of a smart home, dense and ordered
+   IDEA an installer's inventory sheet: every device one cell, filed per app
+   PICTURE navy band with one row of cells per app (teal reachable, red not), click to jump
+   COLOUR navy #0b1433 band, white/deep-navy ground, teal #4fc1c6 ok, red #e8452c offline, yellow #f7e463 focus
+   TYPE Red Hat Display 800 + Red Hat Text
+   LAYOUT laptop: toolbar + title/figures + cell rows, findings in 3 columns, sticky filters, app cards; phone stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1530);--ink:light-dark(#0b1433,#e8ecff);--mut:light-dark(#4a5275,#a3acd6);--line:light-dark(#dde1f0,#26305e);--card:light-dark(#ffffff,#131c40);--soft:light-dark(#f4f6fc,#18224d);--acc:light-dark(#3b4fd8,#93a2ff);--red:light-dark(#c8321b,#ff7a63);--ok:light-dark(#178a8f,#4fc1c6)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:90px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;letter-spacing:-.02em;line-height:1.05;margin:0}
+.band{padding-block:clamp(24px,3.5vw,52px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:#0b1433;color:#eef1ff}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:22px}
+.tools .stamp{color:#b6bfe8;font-size:14px;margin-right:auto}
+.tb{font:inherit;font-size:15px;color:#eef1ff;background:#16214d;border:1px solid #2b3877;border-radius:8px;padding:8px 14px;min-height:44px;cursor:pointer}
+.tb:hover{border-color:#f7e463}
+.tb.pri{background:#3b4fd8;border-color:#3b4fd8;font-weight:700}
+.tb:disabled{opacity:.6;cursor:wait}
+.tb:focus-visible{outline:2px solid #f7e463;outline-offset:2px}
+dialog.set{background:#121c45;color:#eef1ff;border:1px solid #2b3877;border-radius:12px;padding:22px 24px;width:min(640px,calc(100vw - 32px));box-shadow:0 20px 60px rgba(0,0,0,.45)}
+dialog.set::backdrop{background:rgba(5,9,26,.65)}
+.set h2{font-size:22px;margin-bottom:6px}
+.set p{color:#b6bfe8;margin:0 0 14px;font-size:15px}
+.set label{display:block;font-size:14px;color:#b6bfe8;margin:12px 0 4px}
+.set input{width:100%;font:inherit;font-size:16px;color:#eef1ff;background:#0b1433;border:1px solid #2b3877;border-radius:8px;padding:9px 12px;min-height:44px}
+.set input:focus-visible{outline:2px solid #f7e463}
+.set .err{color:#ff9d8a;font-size:14px;margin:12px 0 0;min-height:1em}
+.set .acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:18px}
+.set .acts .sp{margin-right:auto}
+.set small{display:block;color:#8d96c4;margin-top:14px;font-size:13px}
+.ms{position:relative;flex:0 1 13em}
+.msb{width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:8px;font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-height:44px;cursor:pointer}
+.msb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.msb::after{content:"";flex:none;width:7px;height:7px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(45deg) translate(-2px,-2px)}
+.msb.on{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.msp{position:absolute;z-index:20;top:calc(100% + 6px);left:0;min-width:100%;width:max-content;max-width:min(22em,calc(100vw - 32px));max-height:min(60vh,420px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(11,20,51,.22);padding:6px}
+.msp .mact{display:flex;gap:6px;padding:4px 4px 8px;border-bottom:1px solid var(--line);margin-bottom:4px}
+.msp .mact button{font:inherit;font-size:14px;color:var(--acc);background:none;border:0;padding:6px 8px;border-radius:6px;cursor:pointer;min-height:36px}
+.msp .mact button:hover{background:var(--soft)}
+.msp label{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:6px;cursor:pointer;font-size:15px;white-space:nowrap;min-height:40px}
+.msp label:hover{background:var(--soft)}
+.msp label small{margin-left:auto;padding-left:14px;color:var(--mut);font-variant-numeric:tabular-nums}
+.msp input{width:18px;height:18px;accent-color:var(--acc);flex:none}
+.msg{border-radius:10px;padding:12px 16px;margin-bottom:20px;font-size:15px}
+.msg.err{background:#4a1410;border:1px solid #e8452c;color:#ffd9d2}
+.msg.warn{background:#3d3510;border:1px solid #f7e463;color:#fff6c4}
+.top h1{font-size:clamp(30px,4.2vw,48px);font-weight:800;text-wrap:balance}
+.top .sub{color:#b6bfe8;margin:12px 0 0;max-width:68ch}
+.head{margin-bottom:28px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9em,1fr));gap:12px 28px;margin:26px 0 0;padding:18px 0;border-block:1px solid #24306a}
+@media(min-width:900px){.head{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:48px;align-items:end}.head .figs{grid-template-columns:repeat(2,minmax(0,1fr));margin:0;border-top:0}}
+.fig1 b{display:block;font:800 clamp(28px,3.4vw,40px)/1 "Red Hat Display",sans-serif;white-space:nowrap}
+.fig1 span{color:#b6bfe8;font-size:14px}
+.fig1.r b{color:#ff8a73}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;color:#b6bfe8;margin-bottom:12px}
+.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.rows{display:grid;gap:2px}
+.row{display:grid;grid-template-columns:minmax(8em,15em) minmax(0,1fr) 3em;gap:14px;align-items:center;padding:5px 8px;margin-inline:-8px;border-radius:6px;background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer}
+.row:hover,.row:focus-visible{background:#16214d;outline:none}
+.row:focus-visible{box-shadow:0 0 0 2px #f7e463}
+.row .nm{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .nm.off{color:#8d96c4;text-decoration:line-through}
+.row .ct{text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+.cells{display:flex;flex-wrap:wrap;gap:3px}
+.cells i{width:11px;height:11px;border-radius:2px;background:#4fc1c6}
+.cells i.x{background:#e8452c}
+.row:hover .cells i:not(.x){background:#7fe0e3}
+.ones{margin-top:16px;font-size:14px;color:#b6bfe8}
+.ones button{background:#16214d;border:1px solid #24306a;color:#eef1ff;font:inherit;font-size:13px;border-radius:999px;padding:5px 11px;margin:4px 6px 0 0;cursor:pointer;min-height:32px}
+.ones button.x{border-color:#e8452c}
+.ones button:hover,.ones button:focus-visible{border-color:#f7e463;outline:none}
+.find{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px}
+.find section{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:18px 20px}
+.find h2{font-size:20px;margin-bottom:6px}
+.find p{margin:0 0 10px;color:var(--mut);font-size:15px}
+.find ul{margin:0;padding:0;list-style:none;font-size:15px}
+.find li{padding:5px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:10px}
+.find li small{color:var(--mut);text-align:right}
+.find .none{color:var(--ok);font-size:15px;margin:0}
+.bar{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 94%,transparent);backdrop-filter:blur(6px);border-block:1px solid var(--line);padding:12px max(5vw,16px)}
+.ctl{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.ctl input[type=search]{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 12px;min-height:44px}
+.ctl input[type=search]{flex:1 1 11em}
+.ctl label.ck{display:flex;align-items:center;gap:8px;font-size:15px;min-height:44px;white-space:nowrap}
+.ctl input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
+.ctl button{font:inherit;font-size:15px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:9px 14px;min-height:44px;cursor:pointer}
+.ctl button:hover{border-color:var(--acc)}
+input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.count{font-size:14px;color:var(--mut);margin:8px 0 0}
+.list{display:grid;gap:12px}
+details.app{background:var(--card);border:1px solid var(--line);border-radius:10px}
+details.app.hl{border-color:var(--acc);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 35%,transparent)}
+summary{list-style:none;cursor:pointer;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 14px;align-items:center;padding:14px 18px}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"";width:9px;height:9px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:rotate(-45deg);transition:transform .15s}
+details[open]>summary::before{transform:rotate(45deg)}
+summary h3{font-size:19px;font-weight:700}
+summary code{display:block;font-size:13px;color:var(--mut);font-family:ui-monospace,Menlo,monospace;overflow-wrap:anywhere;margin-top:2px}
+.meta{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.pill{font-size:13px;border-radius:999px;padding:3px 10px;white-space:nowrap;border:1px solid var(--line)}
+.pill.run{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 45%,transparent)}
+.pill.stop{color:var(--red);border-color:color-mix(in srgb,var(--red) 45%,transparent)}
+.pill.warn{color:#fff;background:var(--red);border-color:var(--red)}
+.num{font:800 20px/1 "Red Hat Display",sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.body{padding:0 18px 14px}
+.drv{font-size:14px;color:var(--mut);margin:12px 0 2px;font-weight:700;overflow-wrap:anywhere}
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:500;color:var(--mut);font-size:13px;padding:6px 8px;border-bottom:1px solid var(--line)}
+td{padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+td.st{white-space:nowrap}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ok);margin-right:7px;vertical-align:1px}
+.dot.x{background:var(--red)}
+.um{display:block;color:var(--red);font-size:13px;white-space:normal}
+.empty{padding:28px;text-align:center;color:var(--mut);border:1px dashed var(--line);border-radius:10px}
+.noapp h2{font-size:22px;margin:34px 0 6px}
+.noapp p{color:var(--mut);margin:0 0 12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);border-radius:999px;padding:5px 12px;font-size:14px;background:var(--card)}
+.chip.off{color:var(--mut);text-decoration:line-through}
+.foot{color:var(--mut);font-size:14px;border-top:1px solid var(--line);margin-top:30px;padding-top:14px}
+.hide{display:none!important}
+@media(max-width:900px){.find{grid-template-columns:minmax(0,1fr)}.bar{position:static}}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,1fr) 2.5em;gap:4px 10px}.row .ct{grid-column:2;grid-row:1}.row .cells{grid-column:1/-1}summary{grid-template-columns:auto minmax(0,1fr)}.meta{grid-column:2;justify-content:flex-start}table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:2px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mut);text-align:left}.stack td:first-child{font-weight:700;text-align:left}.stack td:first-child::before{content:none}}
+@media(prefers-reduced-motion:reduce){summary::before{transition:none}}
+</style>
+</head>
+<body>
+<header class="top band"><div class="wrap">
+  <div class="tools">
+    <span class="stamp" id="stamp"></span>
+    <button class="tb pri" type="button" id="refresh" data-t="refresh"></button>
+    <button class="tb" type="button" id="csv" data-t="csv"></button>
+    <button class="tb" type="button" id="lang"></button>
+    <button class="tb" type="button" id="settings" data-t="settings"></button>
+  </div>
+
+  <div id="msgs"></div>
+
+  <div id="view" class="hide">
+    <div class="head"><div><h1 id="title"></h1><p class="sub" id="sub"></p></div><div class="figs" id="figs"></div></div>
+    <div class="legend"><span><i style="background:#4fc1c6"></i><span data-t="lgOk"></span></span><span><i style="background:#e8452c"></i><span data-t="lgOff"></span></span><span data-t="lgClick"></span></div>
+    <div class="rows" id="rows"></div>
+    <div class="ones" id="ones"></div>
+  </div>
+</div></header>
+
+<div id="rest" class="hide">
+  <div class="band"><div class="wrap find" id="find"></div></div>
+  <div class="bar"><div class="wrap">
+    <div class="ctl">
+      <input type="search" id="q" aria-label="search">
+      <div class="ms" id="mz"><button type="button" class="msb" aria-haspopup="true" aria-expanded="false"><span></span></button><div class="msp" hidden></div></div>
+      <div class="ms" id="mc"><button type="button" class="msb" aria-haspopup="true" aria-expanded="false"><span></span></button><div class="msp" hidden></div></div>
+      <label class="ck"><input type="checkbox" id="fo"><span data-t="onlyOff"></span></label>
+      <button type="button" id="open" data-t="openAll"></button>
+      <button type="button" id="close" data-t="closeAll"></button>
+    </div>
+    <p class="count" id="count" aria-live="polite"></p>
+  </div></div>
+  <main class="band" style="padding-top:20px"><div class="wrap">
+    <div class="list" id="list"></div>
+    <div class="noapp" id="noapp"></div>
+    <p class="foot" data-t="foot"></p>
+  </div></main>
+</div>
+
+<dialog class="set" id="setd">
+  <form id="setp" autocomplete="off">
+    <h2 data-t="setTitle"></h2>
+    <p data-t="setIntro"></p>
+    <label for="hurl" data-t="addr"></label><input id="hurl" placeholder="http://192.168.1.10" spellcheck="false">
+    <label for="hkey" data-t="key"></label><input id="hkey" type="password" spellcheck="false">
+    <p class="err" id="seterr" aria-live="polite"></p>
+    <div class="acts">
+      <button class="tb sp" type="button" id="forget" data-t="forget"></button>
+      <button class="tb" type="button" id="cancel" data-t="cancel"></button>
+      <button class="tb pri" type="submit" data-t="connect"></button>
+    </div>
+    <small data-t="setNote"></small>
+  </form>
+</dialog>
+
+<script>
+{
+const VERSION = '1.0.0';
+const VIRT = 'homey:virtual', OTHER = 'homey:other';
+const LS = k => 'homey-apps-devices.' + k;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(LS(k)); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(LS(k), JSON.stringify(v)); } catch (e) {} },
+  del(k) { try { localStorage.removeItem(LS(k)); } catch (e) {} }
+};
+
+const T = {
+  nl: {
+    refresh:'Verversen', refreshing:'Bezig…', csv:'Exporteer CSV', settings:'Verbinding', lang:'English',
+    setTitle:'Verbinding met je Homey', setIntro:'Vul het lokale adres van je Homey Pro in en een API-sleutel (Homey web-app → Instellingen → API-sleutels) met de rechten Apparaten bekijken, Apps bekijken en Zones bekijken.',
+    addr:'Adres van je Homey', key:'API-sleutel', connect:'Verbinden', forget:'Sleutel vergeten', cancel:'Annuleren', forgotten:'De sleutel is uit deze browser verwijderd.',
+    setNote:'Adres en sleutel worden alleen in deze browser bewaard. De pagina doet uitsluitend leesverzoeken.',
+    lgOk:'bereikbaar device', lgOff:'onbereikbaar', lgClick:'Klik op een app om naar de lijst te springen',
+    onlyOff:'Alleen onbereikbaar', openAll:'Alles open', closeAll:'Alles dicht',
+    search:'Zoek device of app', allZones:'Alle zones', allTypes:'Alle types', nZones:'{n} zones', nTypes:'{n} types', msAll:'Alles aanvinken', msNone:'Wis selectie',
+    stamp:'Bijgewerkt {t}', never:'Nog niet geladen',
+    title:'{n} devices in {a} apps, {off} onbereikbaar',
+    sub:'Alle {apps} geïnstalleerde apps met de devices die eraan hangen, plus de ingebouwde virtuele apparaten van Homey. {no} apps hebben geen devices; die staan onderaan.',
+    fApps:'apps geïnstalleerd · {off} uit', fDevs:'devices', fNoDev:'apps zonder devices', fOff:'onbereikbaar',
+    ones:'{n} apps met één device:',
+    orphanH:'{n} devices van uitgeschakelde of verwijderde apps', orphanP:'De app staat uit of is weg, het device bestaat nog en is daardoor onbereikbaar.',
+    offH:'{n} offline bij een actieve app', offP:'De app draait, maar het device antwoordt niet.',
+    dupH:'{n} namen komen dubbel voor', dupP:'Vaak is één exemplaar een netwerk- of aanwezigheidsdevice van hetzelfde apparaat, dus geen echt dubbel device.',
+    noneFound:'Niets gevonden.',
+    noappH:'{n} apps zonder devices', noappP:'Deze apps leveren alleen flowkaarten, logica of een dienst. Doorgestreept betekent uitgeschakeld.',
+    thDev:'Device', thZone:'Zone', thType:'Type', thStatus:'Status', ok:'bereikbaar', off:'onbereikbaar', driver:'Driver', noZone:'(geen zone)',
+    running:'draait', stopped:'gestopt', disabled:'uitgeschakeld', crashed:'gecrasht', builtin:'ingebouwd', missing:'niet geïnstalleerd', unknown:'onbekend', nOff:'{n} onbereikbaar',
+    countAll:'Toont alle {n} devices in {a} apps', countSome:'Toont {n} van {t} devices in {a} apps', nothing:'Geen devices die bij deze filters passen.',
+    virt:'Homey – virtuele apparaten', other:'Homey – overig ingebouwd',
+    foot:'Live gelezen uit de lokale Web API van je Homey (alleen-lezen). Een device hoort bij de app wiens driver het aanstuurt. Homey apps & devices v{v}.',
+    eNet:'Je Homey is niet bereikbaar op {u}. Klopt het adres, en zit deze computer op hetzelfde netwerk?',
+    e401:'Homey weigert de API-sleutel (401). Controleer of je de hele sleutel hebt geplakt.',
+    e403:'De API-sleutel mag de {w} niet lezen (403). Maak een sleutel met Apparaten, Apps en Zones bekijken.',
+    eHttp:'Homey gaf een fout bij het lezen van de {w} (status {s}).',
+    wDevices:'apparaten', wApps:'apps', wZones:'zones', needSetup:'Vul het adres en de API-sleutel in.'
+  },
+  en: {
+    refresh:'Refresh', refreshing:'Loading…', csv:'Export CSV', settings:'Connection', lang:'Nederlands',
+    setTitle:'Connect to your Homey', setIntro:'Enter the local address of your Homey Pro and an API key (Homey web app → Settings → API Keys) with the rights View devices, View apps and View zones.',
+    addr:'Homey address', key:'API key', connect:'Connect', forget:'Forget key', cancel:'Cancel', forgotten:'The key has been removed from this browser.',
+    setNote:'Address and key are stored in this browser only. The page only sends read requests.',
+    lgOk:'reachable device', lgOff:'unavailable', lgClick:'Click an app to jump to its list',
+    onlyOff:'Only unavailable', openAll:'Expand all', closeAll:'Collapse all',
+    search:'Search device or app', allZones:'All zones', allTypes:'All types', nZones:'{n} zones', nTypes:'{n} types', msAll:'Select all', msNone:'Clear',
+    stamp:'Updated {t}', never:'Not loaded yet',
+    title:'{n} devices in {a} apps, {off} unavailable',
+    sub:'All {apps} installed apps with the devices they drive, plus Homey\'s built-in virtual devices. {no} apps have no devices; they are listed at the bottom.',
+    fApps:'apps installed · {off} disabled', fDevs:'devices', fNoDev:'apps without devices', fOff:'unavailable',
+    ones:'{n} apps with one device:',
+    orphanH:'{n} devices of disabled or removed apps', orphanP:'The app is disabled or gone; the device still exists and is therefore unavailable.',
+    offH:'{n} offline with a running app', offP:'The app runs, but the device does not respond.',
+    dupH:'{n} names appear more than once', dupP:'Often one of them is a network or presence device for the same appliance, so not a real duplicate.',
+    noneFound:'Nothing found.',
+    noappH:'{n} apps without devices', noappP:'These apps only provide flow cards, logic or a service. Struck through means disabled.',
+    thDev:'Device', thZone:'Zone', thType:'Type', thStatus:'Status', ok:'reachable', off:'unavailable', driver:'Driver', noZone:'(no zone)',
+    running:'running', stopped:'stopped', disabled:'disabled', crashed:'crashed', builtin:'built-in', missing:'not installed', unknown:'unknown', nOff:'{n} unavailable',
+    countAll:'Showing all {n} devices in {a} apps', countSome:'Showing {n} of {t} devices in {a} apps', nothing:'No devices match these filters.',
+    virt:'Homey – virtual devices', other:'Homey – other built-in',
+    foot:'Read live from your Homey\'s local Web API (read-only). A device belongs to the app whose driver controls it. Homey apps & devices v{v}.',
+    eNet:'Your Homey cannot be reached at {u}. Is the address right, and is this computer on the same network?',
+    e401:'Homey rejects the API key (401). Check that you pasted the whole key.',
+    e403:'The API key may not read {w} (403). Create a key with View devices, View apps and View zones.',
+    eHttp:'Homey returned an error reading {w} (status {s}).',
+    wDevices:'devices', wApps:'apps', wZones:'zones', needSetup:'Enter the address and API key.'
+  }
+};
+const CL = {
+  nl:{sensor:'Sensor',socket:'Stopcontact',light:'Lamp',thermostat:'Thermostaat',speaker:'Speaker',tv:'TV',other:'Overig',button:'Knop',doorbell:'Deurbel',remote:'Afstandsbediening',solarpanel:'Zonnepaneel',heater:'Verwarming',dehumidifier:'Ontvochtiger',fan:'Ventilator',lock:'Slot',camera:'Camera',windowcoverings:'Raambekleding',car:'Auto',evcharger:'Laadpaal',battery:'Batterij',airconditioning:'Airco',vacuumcleaner:'Stofzuiger',homealarm:'Alarm',kettle:'Waterkoker',coffeemachine:'Koffiemachine',blinds:'Jaloezie',curtain:'Gordijn',amplifier:'Versterker',networkrouter:'Router'},
+  en:{sensor:'Sensor',socket:'Socket',light:'Light',thermostat:'Thermostat',speaker:'Speaker',tv:'TV',other:'Other',button:'Button',doorbell:'Doorbell',remote:'Remote',solarpanel:'Solar panel',heater:'Heater',dehumidifier:'Dehumidifier',fan:'Fan',lock:'Lock',camera:'Camera',windowcoverings:'Window coverings',car:'Car',evcharger:'EV charger',battery:'Battery',airconditioning:'Air conditioning',vacuumcleaner:'Vacuum cleaner',homealarm:'Alarm',kettle:'Kettle',coffeemachine:'Coffee machine',blinds:'Blinds',curtain:'Curtain',amplifier:'Amplifier',networkrouter:'Router'}
+};
+
+let lang = store.get('lang', (navigator.language || 'en').toLowerCase().startsWith('nl') ? 'nl' : 'en');
+const t = (k, v = {}) => (T[lang][k] ?? k).replace(/\{(\w+)\}/g, (_, x) => v[x] ?? '');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = id => document.getElementById(id);
+const cls = c => CL[lang][c] || (c ? c[0].toUpperCase() + c.slice(1) : '');
+const typeOf = d => cls(d.cls) + (d.vc && d.vc !== d.cls ? ' (' + cls(d.vc).toLowerCase() + ')' : '');
+const loc = v => v && typeof v === 'object' ? (v[lang] || v.en || Object.values(v)[0] || '') : (v || '');
+const byName = (a, b) => String(a).localeCompare(String(b), lang, { numeric: true });
+const arr = v => Array.isArray(v) ? v : [];
+
+let S = null;
+let lastErr = null;
+const closed = new Set(arr(store.get('closed', [])));
+const selZ = new Set(arr(store.get('fz', [])));
+const selC = new Set(arr(store.get('fc', [])));
+
+/* ---------- loading ---------- */
+function normUrl(u) { u = (u || '').trim().replace(/\/+$/, ''); if (u && !/^https?:\/\//i.test(u)) u = 'http://' + u; return u; }
+
+async function get(base, key, path, what) {
+  const ac = new AbortController(); const timer = setTimeout(() => ac.abort(), 25000);
+  let r;
+  try { r = await fetch(base + path, { headers: { Authorization: 'Bearer ' + key }, cache: 'no-store', signal: ac.signal }); }
+  catch (e) { throw { kind: 'net' }; }
+  finally { clearTimeout(timer); }
+  if (r.status === 401) throw { kind: '401', what };
+  if (r.status === 403) throw { kind: '403', what };
+  if (!r.ok) throw { kind: 'http', what, status: r.status };
+  const j = await r.json();
+  return Array.isArray(j) ? j : Object.values(j || {});
+}
+
+function errText(e, base) {
+  const w = t(e.what === 'apps' ? 'wApps' : e.what === 'zones' ? 'wZones' : 'wDevices');
+  if (e.kind === 'net') return t('eNet', { u: base });
+  if (e.kind === '401') return t('e401');
+  if (e.kind === '403') return t('e403', { w });
+  return t('eHttp', { w, s: e.status });
+}
+
+function parseOwner(d) {
+  const drv = d.driverId || '';
+  let m = drv.match(/^homey:app:([^:]+):?(.*)$/);
+  if (m) return [m[1], m[2] || ''];
+  if (d.driverUri) { m = String(d.driverUri).match(/^homey:app:(.+)$/); if (m) return [m[1], drv]; }
+  m = drv.match(/^homey:virtualdriver(\w+)/);
+  if (m) return [VIRT, m[1]];
+  return [OTHER, drv];
+}
+
+async function load() {
+  const base = normUrl(store.get('url', '')), key = store.get('key', '');
+  if (!base || !key) { openSetup(); return; }
+  const btn = $('refresh'); btn.disabled = true; btn.textContent = t('refreshing'); setMsg();
+  const warns = [];
+  try {
+    const [dv, ap, zn] = await Promise.all([
+      get(base, key, '/api/manager/devices/device/', 'devices'),
+      get(base, key, '/api/manager/apps/app/', 'apps').catch(e => { if (e.kind === 'net') throw e; warns.push(errText(e, base)); return null; }),
+      get(base, key, '/api/manager/zones/zone/', 'zones').catch(e => { if (e.kind === 'net') throw e; warns.push(errText(e, base)); return null; })
+    ]);
+    build(dv, ap, zn);
+    S.at = new Date(); lastErr = null;
+    if (warns.length) setMsg('warn', warns.join(' '));
+    if ($('setd').open) $('setd').close();
+    render();
+  } catch (e) {
+    lastErr = errText(e, base);
+    if ($('setd').open || !S) openSetup(lastErr); else setMsg('err', lastErr);
+  } finally { btn.disabled = false; btn.textContent = t('refresh'); stampIt(); }
+}
+
+function build(dv, ap, zn) {
+  const zones = {}; for (const z of zn || []) zones[z.id] = z.name;
+  const apps = {};
+  for (const a of ap || []) apps[a.id] = { id: a.id, name: loc(a.name) || a.id, enabled: a.enabled !== false, state: a.state || (a.enabled === false ? 'stopped' : 'running'), known: true };
+  apps[VIRT] = { id: VIRT, name: null, enabled: true, state: 'builtin', known: true, builtin: 'virt' };
+  apps[OTHER] = { id: OTHER, name: null, enabled: true, state: 'builtin', known: true, builtin: 'other' };
+  const devs = dv.map(d => {
+    const [app, drv] = parseOwner(d);
+    if (!apps[app]) apps[app] = { id: app, name: app, enabled: !ap, state: ap ? 'missing' : 'unknown', known: !ap };
+    return { id: d.id, name: String(d.name || '').trim(), app, drv, cls: d.class || '', vc: d.virtualClass || '', zone: zones[d.zone] || d.zoneName || (typeof d.zone === 'object' && d.zone ? d.zone.name : '') || '', av: d.available !== false, msg: d.unavailableMessage || '' };
+  });
+  for (const a of Object.values(apps)) { a.devs = devs.filter(d => d.app === a.id); a.off = a.devs.filter(d => !d.av).length; }
+  S = { apps, devs };
+}
+
+/* ---------- connection dialog ---------- */
+function openSetup(err) {
+  $('hurl').value = store.get('url', '') || ''; $('hkey').value = store.get('key', '') || '';
+  $('seterr').textContent = err || '';
+  $('cancel').classList.toggle('hide', !S);
+  if (!$('setd').open) $('setd').showModal();
+  ($('hurl').value ? $('hkey') : $('hurl')).focus();
+}
+$('setp').addEventListener('submit', e => {
+  e.preventDefault();
+  const u = normUrl($('hurl').value), k = $('hkey').value.trim();
+  if (!u || !k) { $('seterr').textContent = t('needSetup'); return; }
+  store.set('url', u); store.set('key', k); $('seterr').textContent = ''; load();
+});
+$('setd').addEventListener('cancel', e => { if (!S) e.preventDefault(); });
+$('cancel').addEventListener('click', () => $('setd').close());
+$('forget').addEventListener('click', () => { store.del('key'); $('hkey').value = ''; $('seterr').textContent = t('forgotten'); $('hkey').focus(); });
+
+/* ---------- multi-select ---------- */
+const MS = {
+  mz: { sel: selZ, store: 'fz', all: 'allZones', many: 'nZones', items: [] },
+  mc: { sel: selC, store: 'fc', all: 'allTypes', many: 'nTypes', items: [] }
+};
+function msLabel(id) {
+  const m = MS[id], n = m.sel.size, btn = $(id).querySelector('.msb');
+  btn.querySelector('span').textContent = !n ? t(m.all) : n === 1 ? (m.items.find(i => m.sel.has(i[0])) || [, ''])[1] : t(m.many, { n });
+  btn.classList.toggle('on', n > 0);
+}
+function msRender(id) {
+  const m = MS[id], p = $(id).querySelector('.msp');
+  p.innerHTML = `<div class="mact"><button type="button" data-a="all">${esc(t('msAll'))}</button><button type="button" data-a="none">${esc(t('msNone'))}</button></div>` +
+    m.items.map(([v, l, c], i) => `<label><input type="checkbox" data-i="${i}"${m.sel.has(v) ? ' checked' : ''}><span>${esc(l)}</span><small>${c}</small></label>`).join('');
+  msLabel(id);
+}
+function msSet(id, items) {
+  const m = MS[id]; m.items = items;
+  const valid = new Set(items.map(i => i[0]));
+  for (const v of [...m.sel]) if (!valid.has(v)) m.sel.delete(v);
+  msRender(id);
+}
+function msClose(except) {
+  for (const id in MS) if (id !== except) { const r = $(id); r.querySelector('.msp').hidden = true; r.querySelector('.msb').setAttribute('aria-expanded', 'false'); }
+}
+for (const id in MS) {
+  const r = $(id), m = MS[id];
+  r.querySelector('.msb').addEventListener('click', () => {
+    const p = r.querySelector('.msp'), show = p.hidden;
+    msClose(id); p.hidden = !show; r.querySelector('.msb').setAttribute('aria-expanded', String(show));
+  });
+  r.querySelector('.msp').addEventListener('change', e => {
+    const it = m.items[+e.target.dataset.i]; if (!it) return;
+    e.target.checked ? m.sel.add(it[0]) : m.sel.delete(it[0]);
+    msLabel(id); applyList();
+  });
+  r.querySelector('.msp').addEventListener('click', e => {
+    const a = e.target.closest('[data-a]'); if (!a) return;
+    if (a.dataset.a === 'all') m.items.forEach(i => m.sel.add(i[0])); else m.sel.clear();
+    msRender(id); applyList();
+  });
+}
+document.addEventListener('click', e => { if (!e.target.closest('.ms')) msClose(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') msClose(); });
+
+/* ---------- UI ---------- */
+function setMsg(kind, text) { $('msgs').innerHTML = kind ? `<div class="msg ${kind}">${esc(text)}</div>` : ''; }
+function stampIt() { $('stamp').textContent = S && S.at ? t('stamp', { t: S.at.toLocaleString(lang === 'nl' ? 'nl-NL' : 'en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }) : t('never'); }
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.querySelectorAll('[data-t]').forEach(el => el.textContent = t(el.dataset.t, { v: VERSION }));
+  $('lang').textContent = t('lang'); $('q').placeholder = t('search'); stampIt();
+}
+const appName = a => a.builtin === 'virt' ? t('virt') : a.builtin === 'other' ? t('other') : a.name;
+const appOn = a => a.enabled && a.state !== 'missing';
+function pillOf(a) {
+  if (a.builtin) return ['run', t('builtin')];
+  if (a.state === 'missing') return ['stop', t('missing')];
+  if (!a.enabled) return ['stop', t('disabled')];
+  if (a.state === 'crashed') return ['stop', t('crashed')];
+  if (a.state === 'running') return ['run', t('running')];
+  return ['stop', t(a.state)];
+}
+const zoneLabel = z => z || t('noZone');
+/* type filter uses what the device is used as: a socket marked as a light counts as a light */
+const eff = d => d.vc || d.cls;
+
+function render() {
+  if (!S) return;
+  $('view').classList.remove('hide'); $('rest').classList.remove('hide');
+  const all = Object.values(S.apps);
+  const withDev = all.filter(a => a.devs.length).sort((a, b) => b.devs.length - a.devs.length || byName(appName(a), appName(b)));
+  const installed = all.filter(a => !a.builtin && a.state !== 'missing' && a.known);
+  const noDev = installed.filter(a => !a.devs.length).sort((a, b) => byName(appName(a), appName(b)));
+  const offTotal = S.devs.filter(d => !d.av).length;
+
+  $('title').textContent = t('title', { n: S.devs.length, a: withDev.length, off: offTotal });
+  $('sub').textContent = t('sub', { apps: installed.length, no: noDev.length });
+  const figs = [[installed.length, t('fApps', { off: installed.filter(a => !a.enabled).length }), ''], [S.devs.length, t('fDevs'), ''], [noDev.length, t('fNoDev'), ''], [offTotal, t('fOff'), 'r']];
+  $('figs').innerHTML = figs.map(([n, l, c]) => `<div class="fig1 ${c}"><b>${n}</b><span>${esc(l)}</span></div>`).join('');
+
+  const multi = withDev.filter(a => a.devs.length > 1), single = withDev.filter(a => a.devs.length === 1);
+  $('rows').innerHTML = multi.map(a => `<button class="row" type="button" data-go="${esc(a.id)}" title="${esc(appName(a))}: ${a.devs.length}"><span class="nm${appOn(a) ? '' : ' off'}">${esc(appName(a))}</span><span class="cells">${a.devs.map(d => `<i class="${d.av ? '' : 'x'}"></i>`).join('')}</span><span class="ct">${a.devs.length}</span></button>`).join('');
+  $('ones').innerHTML = single.length ? esc(t('ones', { n: single.length })) + '<br>' + single.map(a => `<button type="button" data-go="${esc(a.id)}" class="${a.off ? 'x' : ''}">${esc(appName(a))}</button>`).join('') : '';
+
+  const orphan = S.devs.filter(d => !appOn(S.apps[d.app]));
+  const offActive = S.devs.filter(d => !d.av && appOn(S.apps[d.app]));
+  const names = {}; for (const d of S.devs) (names[d.name.toLowerCase()] ||= []).push(d);
+  const dup = Object.values(names).filter(g => g.length > 1).sort((a, b) => b.length - a.length || byName(a[0].name, b[0].name));
+  const li = (l, r) => `<li><span>${esc(l)}</span><small>${esc(r)}</small></li>`;
+  const ul = items => items.length ? `<ul>${items.join('')}</ul>` : `<p class="none">${esc(t('noneFound'))}</p>`;
+  $('find').innerHTML =
+    `<section><h2>${esc(t('orphanH', { n: orphan.length }))}</h2><p>${esc(t('orphanP'))}</p>${ul(orphan.map(d => li(d.name, appName(S.apps[d.app]))))}</section>` +
+    `<section><h2>${esc(t('offH', { n: offActive.length }))}</h2><p>${esc(t('offP'))}</p>${ul(offActive.map(d => li(d.name, appName(S.apps[d.app]) + (d.zone ? ' · ' + d.zone : ''))))}</section>` +
+    `<section><h2>${esc(t('dupH', { n: dup.length }))}</h2><p>${esc(t('dupP'))}</p>${ul(dup.map(g => li(g[0].name + ' ×' + g.length, [...new Set(g.map(d => appName(S.apps[d.app])))].join(', '))))}</section>`;
+
+  const tally = f => { const c = {}; for (const d of S.devs) c[f(d)] = (c[f(d)] || 0) + 1; return c; };
+  const zc = tally(d => d.zone), cc = tally(eff);
+  msSet('mz', Object.keys(zc).sort((a, b) => (a === '') - (b === '') || byName(a, b)).map(z => [z, zoneLabel(z), zc[z]]));
+  msSet('mc', Object.keys(cc).sort((a, b) => byName(cls(a), cls(b))).map(c => [c, cls(c) || '–', cc[c]]));
+
+  $('noapp').innerHTML = noDev.length ? `<h2>${esc(t('noappH', { n: noDev.length }))}</h2><p>${esc(t('noappP'))}</p><div class="chips">${noDev.map(a => `<span class="chip${a.enabled ? '' : ' off'}" title="${esc(a.id)}">${esc(appName(a))}</span>`).join('')}</div>` : '';
+  S.withDev = withDev;
+  applyList();
+}
+
+const table = list => `<table class="stack"><thead><tr><th>${esc(t('thDev'))}</th><th>${esc(t('thZone'))}</th><th>${esc(t('thType'))}</th><th>${esc(t('thStatus'))}</th></tr></thead><tbody>${list.map(d => `<tr><td>${esc(d.name)}</td><td data-l="${esc(t('thZone'))}">${esc(d.zone)}</td><td data-l="${esc(t('thType'))}">${esc(typeOf(d))}</td><td data-l="${esc(t('thStatus'))}" class="st">${d.av ? `<span class="dot"></span>${esc(t('ok'))}` : `<span class="dot x"></span>${esc(t('off'))}${d.msg ? `<span class="um">${esc(d.msg)}</span>` : ''}`}</td></tr>`).join('')}</tbody></table>`;
+
+function card(a, list, filtered) {
+  const groups = {}; for (const d of list) (groups[d.drv] ||= []).push(d);
+  const gs = Object.entries(groups).sort((x, y) => y[1].length - x[1].length);
+  for (const g of gs) g[1].sort((x, y) => byName(x.zone, y.zone) || byName(x.name, y.name));
+  const inner = gs.map(([drv, l]) => `<p class="drv">${esc(t('driver'))} ${esc(drv || '–')}${gs.length > 1 ? ' · ' + l.length : ''}</p>` + table(l)).join('');
+  const [pc, pt] = pillOf(a);
+  const cnt = list.length === a.devs.length ? String(a.devs.length) : list.length + ' / ' + a.devs.length;
+  return `<details class="app" data-id="${esc(a.id)}"${filtered || !closed.has(a.id) ? ' open' : ''}><summary><div><h3>${esc(appName(a))}</h3><code>${esc(a.builtin ? 'Homey' : a.id)}</code></div><div class="meta">${a.off ? `<span class="pill warn">${esc(t('nOff', { n: a.off }))}</span>` : ''}<span class="pill ${pc}">${esc(pt)}</span><span class="num">${cnt}</span></div></summary><div class="body">${inner}</div></details>`;
+}
+
+const isFiltered = () => !!($('q').value.trim() || selZ.size || selC.size || $('fo').checked);
+function applyList() {
+  if (!S) return;
+  const q = $('q').value.trim().toLowerCase(), fo = $('fo').checked, filtered = isFiltered();
+  let nd = 0, na = 0;
+  const html = S.withDev.map(a => {
+    const hit = q && (appName(a).toLowerCase().includes(q) || a.id.toLowerCase().includes(q));
+    const list = a.devs.filter(d => (!q || hit || d.name.toLowerCase().includes(q) || d.drv.toLowerCase().includes(q)) && (!selZ.size || selZ.has(d.zone)) && (!selC.size || selC.has(eff(d))) && (!fo || !d.av));
+    if (!list.length) return '';
+    nd += list.length; na++;
+    return card(a, list, filtered);
+  }).join('');
+  $('list').innerHTML = html || `<div class="empty">${esc(t('nothing'))}</div>`;
+  $('count').textContent = filtered ? t('countSome', { n: nd, t: S.devs.length, a: na }) : t('countAll', { n: nd, a: na });
+  store.set('fz', [...selZ]); store.set('fc', [...selC]); store.set('fo', fo);
+}
+const saveClosed = () => store.set('closed', [...closed]);
+
+function csv() {
+  if (!S) return;
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const head = ['app_id', 'app', 'app_status', 'driver', 'device', 'device_id', 'zone', 'class', 'virtual_class', 'available', 'unavailable_message'];
+  const rows = S.devs.map(d => { const a = S.apps[d.app]; return [a.id, appName(a), pillOf(a)[1], d.drv, d.name, d.id, d.zone, d.cls, d.vc, d.av ? 'yes' : 'no', d.msg]; });
+  rows.sort((x, y) => byName(x[1], y[1]) || byName(x[4], y[4]));
+  const blob = new Blob(['﻿' + [head, ...rows].map(r => r.map(q).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = 'homey-apps-devices-' + new Date().toISOString().slice(0, 10) + '.csv';
+  document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+/* ---------- events ---------- */
+$('settings').addEventListener('click', () => openSetup(lastErr && !S ? lastErr : ''));
+$('refresh').addEventListener('click', load);
+$('csv').addEventListener('click', csv);
+$('lang').addEventListener('click', () => { lang = lang === 'nl' ? 'en' : 'nl'; store.set('lang', lang); applyLang(); setMsg(); render(); });
+$('q').addEventListener('input', applyList);
+$('fo').addEventListener('change', applyList);
+$('list').addEventListener('toggle', e => {
+  const d = e.target.closest && e.target.closest('details.app');
+  if (!d || isFiltered()) return;
+  d.open ? closed.delete(d.dataset.id) : closed.add(d.dataset.id); saveClosed();
+}, true);
+$('open').addEventListener('click', () => { if (!isFiltered()) { closed.clear(); saveClosed(); } document.querySelectorAll('details.app').forEach(d => d.open = true); });
+$('close').addEventListener('click', () => { if (S && !isFiltered()) { S.withDev.forEach(a => closed.add(a.id)); saveClosed(); } document.querySelectorAll('details.app').forEach(d => d.open = false); });
+$('view').addEventListener('click', e => {
+  const b = e.target.closest('[data-go]'); if (!b) return;
+  const id = b.dataset.go;
+  $('q').value = ''; selZ.clear(); selC.clear(); $('fo').checked = false; msRender('mz'); msRender('mc');
+  closed.delete(id); saveClosed(); applyList();
+  const el = [...document.querySelectorAll('details.app')].find(x => x.dataset.id === id);
+  if (el) { el.open = true; el.classList.add('hl'); el.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); setTimeout(() => el.classList.remove('hl'), 2200); }
+});
+
+$('fo').checked = !!store.get('fo', false);
+applyLang();
+load();
+}
+</script>
+</body>
+</html>
