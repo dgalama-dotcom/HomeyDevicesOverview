@@ -9,6 +9,17 @@ It answers questions such as:
 - Which devices still belong to an app I disabled or removed?
 - Which apps have no devices at all?
 
+## How this differs from Homey's own views
+
+Homey already shows which app each device uses: in the mobile app under More, Apps (select an app to see its devices), and in the web app at my.homey.app/devices in the list view. This page builds on the same information and adds:
+
+- all apps and their devices on one screen, with each app's status;
+- devices that still belong to a disabled or removed app;
+- unavailable devices per app, with Homey's own message;
+- duplicate device names;
+- apps without devices;
+- filters on several zones and device types at once, and a CSV export.
+
 ## What the page shows
 
 - **An overview band** with one row per app and one small square per device. Teal means reachable, red means unavailable. Click a row to jump to that app in the list.
@@ -89,7 +100,8 @@ Each device is assigned to the app named in its `driverId` (`homey:app:<app id>:
 
 - It works on your local network only, not remotely through Homey Cloud.
 - It does not refresh by itself. Press Refresh to read the current state.
-- The overview shows which app drives each device. It does not show whether an app is used in flows.
+- The overview shows which app drives each device. It does not show whether an app is used in flows. An app without devices is therefore not necessarily unused: many apps only provide flow cards, logic or a service.
+- A device is assigned to the app named in its `driverId`. Some apps create devices with a driver from another app; for example, a virtual device made with the Virtual Devices app can carry a driver of the Device Capabilities app. Such a device is then listed under that other app.
 
 ## Version history
 
